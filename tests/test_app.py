@@ -2,6 +2,26 @@ from luch.app import LuchApp
 from luch.radio import Channel, Contact, RadioState
 
 
+async def test_double_slash_sends_a_bot_command(tmp_path):
+    # Channel bots answer "/test" and "/weather"; "//" sends them instead of running ours.
+    app = LuchApp("x", tmp_path / "t.db", offline=True)
+    sent = []
+
+    async def fake_send(conv, text):
+        sent.append((conv, text))
+
+    async with app.run_test(size=(140, 44)) as pilot:
+        app.on_radio("state", RadioState(connected=True, channels=[Channel(0, "Public"), Channel(1, "#test")]))
+        await pilot.pause()
+        app.show_conv("chan:1")
+        app.radio.send = fake_send
+        await pilot.press(*"//weather 98101", "enter")
+        await pilot.press(*"/weather", "enter")  # still ours: not sent
+        await pilot.press(*"/test", "enter")  # not a LUCH command, so sent as before
+        await pilot.pause()
+        assert sent == [("chan:1", "/weather 98101"), ("chan:1", "/test")]
+
+
 async def test_offline_ui_renders_and_receives(tmp_path):
     app = LuchApp("MeshCore-Test", tmp_path / "t.db", offline=True)
     async with app.run_test(size=(140, 40)) as pilot:

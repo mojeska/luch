@@ -49,6 +49,7 @@ HELP = [
     "КОМАНДЫ // COMMANDS",
     "  /firmware           radio firmware vs the newest MeshCore Companion release",
     "  text + Enter        transmit on the selected channel or contact",
+    "  //text              send text that starts with a slash, e.g. //weather for a channel bot",
     "  /dm <name>          open a direct line to a contact (part of the name is enough)",
     "  Ctrl+R              reply to the last message here (on a channel: starts with @[sender])",
     "  click a sender      on a channel, start a reply to them with @[name]",
@@ -762,43 +763,10 @@ class LuchApp(App):
         ev.input.value = ""
         if not text:
             return
-        if text in ("/mute", "/unmute"):
-            if (text == "/mute") != self.sound.muted:
-                self.action_toggle_mute()
-            return
-        if text == "/ticker":
-            self.action_toggle_ticker()
-            return
-        if text == "/stop":
-            self.action_stop_anthem()
-            return
-        if text in ("/help", "/?"):
-            log = self.query_one("#log", RichLog)
-            for line in HELP:
-                log.write(Text(self.t(line), style="#c9a64a"))
-            return
-        if text == "/firmware":
-            self.show_firmware()
-            return
-        if text.startswith("/dm "):
-            self.open_dm(text[4:].strip())
-            return
-        cmd, _, rest = text.partition(" ")
-        handler = {"/home": self.cmd_home, "/gps": self.cmd_gps, "/weather": self.cmd_weather,
-                   "/units": self.cmd_units, "/cli": self.cmd_cli,
-                   "/name": self.cmd_name, "/reboot": self.cmd_reboot,
-                   "/reconnect": self.cmd_reconnect,
-                   "/join": self.cmd_join, "/leave": self.cmd_leave, "/fav": self.cmd_fav,
-                   "/unfav": self.cmd_unfav, "/tag": self.cmd_tag, "/untag": self.cmd_untag,
-                   "/tags": self.cmd_tags}.get(cmd)
-        if handler:
-            try:
-                await handler(rest.strip())
-            except Exception as e:
-                self.note(f"── {self.t('СБОЙ')} · {e} ──", "#ff4a3d")
-            return
-        if text.startswith("/search "):
-            self.do_search(text[8:].strip())
+        # "//test" sends "/test": channel bots take slash commands too.
+        if text.startswith("//"):
+            text = text[1:]
+        elif text.startswith("/") and await self.run_command(text):
             return
         if self.searching and self.current:
             self.show_conv(self.current)
@@ -817,6 +785,48 @@ class LuchApp(App):
                 self.sound.effect("sent")
                 self.query_one(Mascot).react("point", 3, say="sent")
         self.render_status()
+
+    async def run_command(self, text: str) -> bool:
+        """A LUCH command; False when `text` is to be sent as a message instead."""
+        if text in ("/mute", "/unmute"):
+            if (text == "/mute") != self.sound.muted:
+                self.action_toggle_mute()
+            return True
+        if text == "/ticker":
+            self.action_toggle_ticker()
+            return True
+        if text == "/stop":
+            self.action_stop_anthem()
+            return True
+        if text in ("/help", "/?"):
+            log = self.query_one("#log", RichLog)
+            for line in HELP:
+                log.write(Text(self.t(line), style="#c9a64a"))
+            return True
+        if text == "/firmware":
+            self.show_firmware()
+            return True
+        if text.startswith("/dm "):
+            self.open_dm(text[4:].strip())
+            return True
+        cmd, _, rest = text.partition(" ")
+        handler = {"/home": self.cmd_home, "/gps": self.cmd_gps, "/weather": self.cmd_weather,
+                   "/units": self.cmd_units, "/cli": self.cmd_cli,
+                   "/name": self.cmd_name, "/reboot": self.cmd_reboot,
+                   "/reconnect": self.cmd_reconnect,
+                   "/join": self.cmd_join, "/leave": self.cmd_leave, "/fav": self.cmd_fav,
+                   "/unfav": self.cmd_unfav, "/tag": self.cmd_tag, "/untag": self.cmd_untag,
+                   "/tags": self.cmd_tags}.get(cmd)
+        if handler:
+            try:
+                await handler(rest.strip())
+            except Exception as e:
+                self.note(f"── {self.t('СБОЙ')} · {e} ──", "#ff4a3d")
+            return True
+        if text.startswith("/search "):
+            self.do_search(text[8:].strip())
+            return True
+        return False
 
     def note(self, line: str, style: str = "#c9a64a") -> None:
         self.query_one("#log", RichLog).write(Text(line, style=style))

@@ -208,9 +208,12 @@ To restore, stop the logger (`luch service stop`), delete `<radio>.db` and its `
 
 ## Keys and commands
 
+Commands start with a slash. To send a message that itself starts with a slash, such as a channel bot's `/weather`, type two slashes: `//weather` sends `/weather`.
+
 | | |
 | --- | --- |
 | Enter | Transmit on the selected channel or contact |
+| `//text` | Send text that starts with a slash, e.g. `//test` or `//weather` for a channel bot |
 | `/dm <name>` | Open a direct line to a contact |
 | Ctrl+R, or click a sender's name | Reply: on a channel, starts the line with `@[sender]` (Ctrl+R picks the newest message from someone else); in a DM, jumps to the command line |
 | `/search <words>` | Search every logged message |
