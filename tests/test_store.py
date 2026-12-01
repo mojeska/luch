@@ -22,6 +22,24 @@ def test_unread_and_mark_read():
     assert s.unread("chan:0") == 1
 
 
+def test_blocked_senders_are_logged_but_hidden():
+    s = Store(":memory:")
+    s.add("chan:0", "in", "Bob", "hi", 1)
+    s.add("chan:0", "in", "Spammer", "buy now", 2)
+    s.add("chan:0", "out", "Spammer", "my own node has that name", 3)
+    assert s.block("spammer") and not s.block("SPAMMER")  # any case, once
+    assert s.blocked() == ["spammer"] and s.is_blocked("Spammer")
+    assert [m.text for m in s.history("chan:0")] == ["hi", "my own node has that name"]
+    assert s.search("buy") == [] and s.unread("chan:0") == 1
+    assert s.count() == 3 and len(s.since(0)) == 3  # still logged, and still mirrored
+    assert s.blocked_count("Spammer") == 1
+    s.block("Иван")
+    s.add("dm:ab", "in", "ИВАН", "привет", 4)
+    assert s.history("dm:ab") == []  # Cyrillic case doesn't matter either
+    assert s.unblock("SPAMMER") and not s.unblock("spammer")
+    assert [m.text for m in s.history("chan:0")][1] == "buy now"
+
+
 def test_ack_updates_status():
     s = Store(":memory:")
     mid = s.add("dm:abc", "out", "Me", "ping", 5, status="sending")

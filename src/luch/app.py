@@ -62,6 +62,9 @@ HELP = [
     "  /tag <name> <tag>   tag a contact (LUCH only; tag is one word)",
     "  /untag <name> <tag> remove a tag",
     "  /tags [tag]         list tags, or the contacts with one tag",
+    "  /block [name]       hide someone's messages (still logged; default: the contact on screen)",
+    "  /unblock <name>     show their messages again",
+    "  /blocked            list blocked names",
     "  /home [<lat> <lon>] show or set the home position for weather (/home clear)",
     "  /gps on|off [secs]  turn the radio's GPS on or off, optional update interval",
     "  /weather            weather details for the current position",
@@ -307,7 +310,7 @@ class LuchApp(App):
                 self.run_worker(self.check_firmware(), name="firmware")
         elif kind == "message":
             msg = self.store.get(data)
-            if not msg:
+            if not msg or (msg.direction == "in" and self.store.is_blocked(msg.sender)):
                 return
             if msg.direction == "in":
                 self.sound.effect("dm" if msg.conv.startswith("dm:") else "rx")
@@ -593,7 +596,8 @@ class LuchApp(App):
         # logged traffic, and ones opened with /dm.
         talked = self.store.dm_convs_with_traffic()
         tagged = self.store.tagged_convs()
-        seen = set()
+        blocked = {n.casefold() for n in self.store.blocked()}
+        seen = {c.conv for c in self.state.contacts if c.name.casefold() in blocked and c.conv != self.current}
         for c in self.state.contacts:  # favourites first, whether or not there's traffic
             if c.favourite and c.type not in (CONTACT_REPEATER, CONTACT_SENSOR):
                 convs.append((c.conv, f"★ {c.name.upper()}", "fav"))
@@ -607,7 +611,7 @@ class LuchApp(App):
             convs.append((c.conv, f"{tag} {c.name.upper()}", "dm"))
             seen.add(c.conv)
         for conv, title in self.store.known_dms():
-            if conv not in seen and conv in talked:
+            if conv not in seen and conv in talked and (title.casefold() not in blocked or conv == self.current):
                 convs.append((conv, f"{self.t('АРХ')} {title.upper()}", "dm"))
         if not self.state.channels:  # offline or not connected yet: show logged channels
             rows = self.store.db.execute(
@@ -816,7 +820,8 @@ class LuchApp(App):
                    "/reconnect": self.cmd_reconnect,
                    "/join": self.cmd_join, "/leave": self.cmd_leave, "/fav": self.cmd_fav,
                    "/unfav": self.cmd_unfav, "/tag": self.cmd_tag, "/untag": self.cmd_untag,
-                   "/tags": self.cmd_tags}.get(cmd)
+                   "/tags": self.cmd_tags, "/block": self.cmd_block, "/unblock": self.cmd_unblock,
+                   "/blocked": self.cmd_blocked}.get(cmd)
         if handler:
             try:
                 await handler(rest.strip())
@@ -1049,6 +1054,49 @@ class LuchApp(App):
             return
         for tag, convs in tags.items():
             self.note(f"#{tag}: " + ", ".join(self.label_of(c) for c in convs))
+
+    def _block_name(self, rest: str) -> str | None:
+        """A contact's full name, or any name as typed: channel senders needn't be contacts."""
+        if not rest:
+            c = self.contact_arg("")
+            return c.name if c else None
+        c = self.find_contact(rest, quiet=True)
+        return c.name if c and c.name.casefold() == rest.casefold() else rest
+
+    async def cmd_block(self, rest: str) -> None:
+        name = self._block_name(rest)
+        if not name:
+            return
+        if not self.store.block(name):
+            self.note(f"── {name} · {self.t('УЖЕ ЗАБЛОКИРОВАН')} ──", "#5f5532")
+            return
+        self.event("ЗАБЛОКИРОВАН ", free=name)
+        self.rebuild_convs()
+        if self.current and not self.searching:
+            self.show_conv(self.current)
+        n = self.store.blocked_count(name)
+        self.note(f"── {self.t('ЗАБЛОКИРОВАН')} · {name}: still logged, hidden here"
+                  + (f" ({n} so far)" if n else "") + f" · /unblock {name} shows them again ──")
+
+    async def cmd_unblock(self, rest: str) -> None:
+        name = self._block_name(rest)
+        if not name:
+            return
+        if not self.store.unblock(name):
+            self.note(f"── {name} · {self.t('НЕ ЗАБЛОКИРОВАН')} · /blocked lists who is ──", "#ff4a3d")
+            return
+        self.event("РАЗБЛОКИРОВАН ", free=name)
+        self.rebuild_convs()
+        if self.current and not self.searching:
+            self.show_conv(self.current)
+
+    async def cmd_blocked(self, rest: str) -> None:
+        names = self.store.blocked()
+        if not names:
+            self.note(f"── {self.t('НИКТО НЕ ЗАБЛОКИРОВАН')} ──", "#5f5532")
+            return
+        for name in names:
+            self.note(f"{name}  ({self.store.blocked_count(name)} {self.t('СКРЫТО')})")
 
     def do_search(self, needle: str) -> None:
         self.searching = True

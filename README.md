@@ -223,6 +223,8 @@ Commands start with a slash. To send a message that itself starts with a slash, 
 | `/fav [name]` / `/unfav [name]` | Favourite a contact on the radio (default: the one on screen) |
 | `/tag <name> <tag>` / `/untag <name> <tag>` | Tag a contact (stored in LUCH only) |
 | `/tags [tag]` | List tags, or the contacts carrying one |
+| `/block [name]` | Hide someone's messages on channels and in DMs (default: the contact on screen). They're still logged; `/unblock <name>` shows them again. The list lives in the log, so MeshConr sees it when the two share one |
+| `/blocked` | List blocked names, with how many messages each has hidden |
 | `/gps on\|off [secs]` | Radio GPS on or off, with an optional fix interval |
 | `/home [<lat> <lon>]` | Show or set the home position for weather (`/home clear`) |
 | `/weather` | Weather details for the current position |

@@ -71,6 +71,43 @@ async def test_mascot_moods(tmp_path):
         assert not m.display
 
 
+async def test_block_hides_a_sender_on_channels_and_dms(tmp_path):
+    from textual.widgets import RichLog
+    app = LuchApp("MeshCore-Test", tmp_path / "t.db", offline=True)
+    rings = []
+    async with app.run_test(size=(160, 48)) as pilot:
+        app.sound.effect = rings.append
+        app.on_radio("state", RadioState(connected=True, name="Mojeska", channels=[Channel(0, "Public")],
+                                         contacts=[Contact("ab" * 32, "Иван Громкий", 1, 0, 2)]))
+        app.on_radio("message", app.store.add("chan:0", "in", "Olga", "anyone on?", 1_700_000_000))
+        app.on_radio("message", app.store.add("chan:0", "in", "Troll", "first!!", 1_700_000_050))
+        app.on_radio("message", app.store.add("dm:" + "ab" * 6, "in", "Иван Громкий", "привет", 1_700_000_060))
+        await pilot.pause()
+        log = app.query_one("#log", RichLog)
+
+        await pilot.press(*"/block troll", "enter")  # not a contact: any channel name works
+        await pilot.pause()
+        text = "\n".join(line.text for line in log.lines)
+        assert "first!!" not in text and "anyone on?" in text and "(1 so far)" in text
+        await app.cmd_block("иван громкий")  # a contact, in any case: stored as their name
+        await pilot.pause()
+        assert app.store.blocked() == ["troll", "Иван Громкий"]
+        assert not any("ИВАН" in label for _, label in app.convs)
+
+        rings.clear()
+        app.on_radio("message", app.store.add("chan:0", "in", "Troll", "second post", 1_700_000_100))
+        await pilot.pause()
+        assert rings == [] and "second post" not in "\n".join(line.text for line in log.lines)
+        assert app.store.unread("chan:0") == 0
+
+        await pilot.press(*"/blocked", "enter")
+        await pilot.pause()
+        assert "troll  (2 СКРЫТО)" in log.lines[-2].text
+        await pilot.press(*"/unblock Troll", "enter")
+        await pilot.pause()
+        assert "second post" in "\n".join(line.text for line in log.lines)
+
+
 def test_farewell_line():
     from luch.app import farewell
     assert "ДО СВИДАНИЯ" in farewell("ru", "Mojeska", 3) and "записано: 3" in farewell("ru", "Mojeska", 3)

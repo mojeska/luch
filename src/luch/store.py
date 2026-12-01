@@ -38,7 +38,15 @@ CREATE TABLE IF NOT EXISTS conversations (
     title        TEXT NOT NULL,
     last_read_id INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS blocked (
+    name TEXT PRIMARY KEY                   -- sender name as typed; still logged, hidden on screen
+);
 """
+
+# Inbound messages from a blocked sender. Logged like any other, left out of what screens show.
+# fold() is Python's casefold: SQLite's lower() and NOCASE only know ASCII, and names can be Cyrillic.
+NOT_BLOCKED = "NOT (direction = 'in' AND fold(sender) IN (SELECT fold(name) FROM blocked))"
 
 
 @dataclass
@@ -69,6 +77,7 @@ class Store:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path))
         self.db.row_factory = sqlite3.Row
+        self.db.create_function("fold", 1, lambda t: t.casefold() if t else t, deterministic=True)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
 
@@ -154,7 +163,7 @@ class Store:
 
     def history(self, conv: str, limit: int = 500) -> list[Message]:
         rows = self.db.execute(
-            "SELECT * FROM (SELECT * FROM messages WHERE conv = ? ORDER BY id DESC LIMIT ?) "
+            f"SELECT * FROM (SELECT * FROM messages WHERE conv = ? AND {NOT_BLOCKED} ORDER BY id DESC LIMIT ?) "
             "ORDER BY id",
             (conv, limit),
         ).fetchall()
@@ -166,7 +175,7 @@ class Store:
 
     def search(self, needle: str, limit: int = 200) -> list[Message]:
         rows = self.db.execute(
-            "SELECT * FROM messages WHERE text LIKE ? OR sender LIKE ? ORDER BY id DESC LIMIT ?",
+            f"SELECT * FROM messages WHERE (text LIKE ? OR sender LIKE ?) AND {NOT_BLOCKED} ORDER BY id DESC LIMIT ?",
             (f"%{needle}%", f"%{needle}%", limit),
         ).fetchall()
         return [self._msg(r) for r in reversed(rows)]
@@ -175,7 +184,8 @@ class Store:
         row = self.db.execute(
             "SELECT COUNT(*) FROM messages m "
             "LEFT JOIN conversations c ON c.conv = m.conv "
-            "WHERE m.conv = ? AND m.direction = 'in' AND m.id > COALESCE(c.last_read_id, 0)",
+            "WHERE m.conv = ? AND m.direction = 'in' AND m.id > COALESCE(c.last_read_id, 0) "
+            "AND fold(m.sender) NOT IN (SELECT fold(name) FROM blocked)",
             (conv,),
         ).fetchone()
         return row[0]
@@ -221,6 +231,31 @@ class Store:
 
     def tagged_convs(self) -> set[str]:
         return {r[0] for r in self.db.execute("SELECT DISTINCT conv FROM tags")}
+
+    def block(self, name: str) -> bool:
+        """Hide a sender's messages on screen. False if they were already blocked."""
+        if self.is_blocked(name):
+            return False
+        self.db.execute("INSERT INTO blocked (name) VALUES (?)", (name,))
+        self.db.commit()
+        return True
+
+    def unblock(self, name: str) -> bool:
+        cur = self.db.execute("DELETE FROM blocked WHERE fold(name) = fold(?)", (name,))
+        self.db.commit()
+        return cur.rowcount > 0
+
+    def blocked(self) -> list[str]:
+        return [r[0] for r in self.db.execute("SELECT name FROM blocked ORDER BY fold(name)")]
+
+    def is_blocked(self, name: str) -> bool:
+        return self.db.execute("SELECT 1 FROM blocked WHERE fold(name) = fold(?)", (name,)).fetchone() is not None
+
+    def blocked_count(self, name: str) -> int:
+        """How many logged messages from this sender are hidden."""
+        return self.db.execute(
+            "SELECT COUNT(*) FROM messages WHERE direction = 'in' AND fold(sender) = fold(?)", (name,)
+        ).fetchone()[0]
 
     def put(self, m: dict) -> None:
         """Copy a message row from another machine's log, keeping its id."""
