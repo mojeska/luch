@@ -28,7 +28,7 @@ LUCH has been used with these radios, on a Mac (macOS, Apple silicon):
 
 | Radio | Firmware | Bluetooth | Wi-Fi | USB | GPS |
 | --- | --- | --- | --- | --- | --- |
-| Heltec WiFi LoRa 32 **V3** (ESP32-S3) | MeshCore Companion BLE 1.17.1, 1.18.0 | ✅ | ✅ (1.18.0) | not tried | no GPS on board |
+| Heltec WiFi LoRa 32 **V3** (ESP32-S3) | MeshCore Companion BLE 1.17.1, 1.18.0; USB 1.18.0, 1.19.0 | ✅ | ✅ (1.18.0) | USB build ✅ | no GPS on board |
 | Seeed **Wio Tracker L1 Pro** (nRF52840) | MeshCore Companion BLE 1.17.1, 1.18.0 | ✅ | not on this board | not tried | ✅ |
 
 What that covers: messages on channels and DMs, the background logger (over Bluetooth and over Wi-Fi), channels, favourites, renaming a node, the firmware check, GPS position and weather. Firmware was updated on both with the steps in [Updating firmware](#updating-firmware).
